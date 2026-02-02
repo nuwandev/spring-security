@@ -1,46 +1,57 @@
 package edu.nuwandev.security.features.auth.controller;
 
-import edu.nuwandev.security.features.auth.dto.AuthResponse;
-import edu.nuwandev.security.features.auth.dto.LoginRequest;
-import edu.nuwandev.security.features.auth.dto.RefreshTokenRequest;
-import edu.nuwandev.security.features.auth.dto.RegisterRequest;
+import edu.nuwandev.security.features.auth.dto.*;
 import edu.nuwandev.security.features.auth.model.RefreshToken;
 import edu.nuwandev.security.features.auth.model.Role;
 import edu.nuwandev.security.features.auth.model.User;
 import edu.nuwandev.security.features.auth.repository.RefreshTokenRepository;
 import edu.nuwandev.security.features.auth.repository.UserRepository;
 import edu.nuwandev.security.shared.jwt.JwtService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Authentication API endpoints.
  *
- * <p>Responsibilities:
+ * <h2>What this controller does</h2>
  * <ul>
- *   <li>Register new users (persist credentials and roles).</li>
- *   <li>Authenticate username/password via Spring Security and issue JWT tokens.</li>
- *   <li>Refresh access tokens using server-stored refresh tokens.</li>
- *   <li>Logout by revoking a refresh token record.</li>
+ *   <li><b>Register</b>: creates a new DB user with a BCrypt-hashed password and safe default roles.</li>
+ *   <li><b>Login</b>: delegates credential verification to Spring Security and issues JWT access + refresh tokens.</li>
+ *   <li><b>Refresh</b>: validates a refresh token server-side (DB lookup + expiry) and issues a new access token.</li>
+ *   <li><b>Logout</b>: revokes (deletes) a refresh-token record.</li>
  * </ul>
  *
- * <p>Where it fits in the request lifecycle:
+ * <h2>Important security notes</h2>
  * <ul>
- *   <li>These endpoints are public (per {@code SecurityConfig}: {@code /auth/**} is {@code permitAll}).</li>
- *   <li>JWT validation for other endpoints is performed by {@code JwtAuthenticationFilter}.</li>
+ *   <li>Endpoints under {@code /auth/**} are expected to be {@code permitAll} in {@code SecurityConfig}.</li>
+ *   <li>Access tokens are stateless JWTs; logout does <b>not</b> invalidate existing access tokens.</li>
+ *   <li>Refresh tokens are stored server-side in the DB, allowing revocation and expiry enforcement.</li>
  * </ul>
+ *
+ * <h2>Response contract</h2>
+ * Every response is a JSON object shaped like:
+ * <pre>
+ * { "status": 200, "message": "...", "code": "OPTIONAL", "data": { ... }, "timestamp": "..." }
+ * </pre>
  */
 @RestController
 @RequestMapping("/auth")
@@ -54,123 +65,164 @@ public class AuthController {
     private final JwtService jwtService;
 
     /**
-     * Registers a user.
+     * Safety switch controlling whether ADMIN can be granted via the public registration endpoint.
      *
-     * <p>Side effects:
+     * <p>Default: false.
+     */
+    @Value("${security.auth.allow-admin-registration:false}")
+    private boolean allowAdminRegistration;
+
+    /**
+     * Registers a new user.
+     *
+     * <p>Validation:
      * <ul>
-     *   <li>Writes a new {@link User} record to the database.</li>
-     *   <li>Hashes the password using {@link PasswordEncoder} before persisting.</li>
+     *   <li>Rejects duplicate usernames/emails.</li>
+     *   <li>Hashes password with BCrypt before persisting.</li>
+     *   <li>Assigns {@code ROLE_CUSTOMER} by default.</li>
+     *   <li>Allows {@code ROLE_ADMIN} only if explicitly enabled via config.</li>
      * </ul>
      */
     @PostMapping("/register")
-    public ResponseEntity<String> register(@RequestBody RegisterRequest req) {
-        if (req.getUsername() == null || req.getPassword() == null) {
-            return ResponseEntity.badRequest().body("username and password are required");
+    public ResponseEntity<ApiResponse<RegisterResponse>> register(@Valid @RequestBody RegisterRequest req) {
+        String username = req.getUsername().trim();
+        String email = req.getEmail().trim();
+
+        if (userRepository.existsByUsernameIgnoreCase(username)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(ApiResponse.error(409, "Username already exists", "USERNAME_EXISTS"));
+        }
+        if (userRepository.existsByEmailIgnoreCase(email)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(ApiResponse.error(409, "Email already exists", "EMAIL_EXISTS"));
         }
 
-        if (userRepository.findByUsername(req.getUsername()).isPresent()) {
-            return ResponseEntity.badRequest().body("username taken");
+        Role assignedRole = Role.ROLE_CUSTOMER;
+        if (req.getRole() != null && "ADMIN".equalsIgnoreCase(req.getRole().trim())) {
+            if (!allowAdminRegistration) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(ApiResponse.error(403, "Not allowed to register as ADMIN", "ROLE_NOT_ALLOWED"));
+            }
+            assignedRole = Role.ROLE_ADMIN;
         }
 
-        // Note: for learning/demo purposes, role selection is controlled by request payload.
-        Role role = "ADMIN".equalsIgnoreCase(req.getRole()) ? Role.ROLE_ADMIN : Role.ROLE_CUSTOMER;
-
-        User u = User.builder()
-                .username(req.getUsername())
+        User user = User.builder()
+                .username(username)
+                .email(email)
                 .password(passwordEncoder.encode(req.getPassword()))
-                .roles(Set.of(role))
+                .roles(Set.of(assignedRole))
                 .build();
 
-        userRepository.save(u);
-        return ResponseEntity.ok("registered");
+        User saved = userRepository.save(user);
+
+        RegisterResponse payload = new RegisterResponse(
+                saved.getId(),
+                saved.getUsername(),
+                saved.getEmail(),
+                saved.getRoles().stream().map(Role::name).collect(Collectors.toSet())
+        );
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(201, "Registration successful", payload));
     }
 
     /**
-     * Logs a user in (username/password) and returns access + refresh tokens.
-     *
-     * <p>Called when a client wants to obtain the initial bearer token.
-     *
-     * <p>Side effects:
-     * <ul>
-     *   <li>Delegates authentication to Spring Security via {@link AuthenticationManager}.</li>
-     *   <li>Creates and persists a {@link RefreshToken} record for later refresh/revocation.</li>
-     * </ul>
+     * Logs a user in and returns access + refresh tokens.
      */
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@RequestBody LoginRequest req) {
-        Authentication auth = authManager.authenticate(
-                new UsernamePasswordAuthenticationToken(req.getUsername(), req.getPassword())
-        );
+    public ResponseEntity<ApiResponse<TokenResponse>> login(@Valid @RequestBody LoginRequest req) {
+        try {
+            Authentication auth = authManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(req.getUsername(), req.getPassword())
+            );
 
-        var principal = auth.getPrincipal();
-        var userDetails = (org.springframework.security.core.userdetails.User) principal;
+            var userDetails = (org.springframework.security.core.userdetails.User) auth.getPrincipal();
 
-        var roles = userDetails.getAuthorities().stream()
-                .map(a -> a.getAuthority())
-                .toList();
+            List<String> roles = userDetails.getAuthorities().stream()
+                    .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                    .toList();
 
-        String accessToken = jwtService.generateAccessToken(userDetails.getUsername(), roles);
-        String refreshTokenString = jwtService.createRefreshTokenString();
+            String accessToken = jwtService.generateAccessToken(userDetails.getUsername(), roles);
+            String refreshTokenString = jwtService.createRefreshTokenString();
 
-        User userEntity = userRepository.findByUsername(userDetails.getUsername())
-                .orElseThrow();
+            User userEntity = userRepository.findByUsername(userDetails.getUsername())
+                    .orElseThrow(() -> new UsernameNotFoundException("User record not found"));
 
-        RefreshToken refreshToken = RefreshToken.builder()
-                .token(refreshTokenString)
-                .user(userEntity)
-                .expiryDate(Instant.now().plusSeconds(jwtService.getRefreshTokenExpirySeconds()))
-                .build();
-        refreshTokenRepository.save(refreshToken);
+            RefreshToken refreshToken = RefreshToken.builder()
+                    .token(refreshTokenString)
+                    .user(userEntity)
+                    .expiryDate(Instant.now().plusSeconds(jwtService.getRefreshTokenExpirySeconds()))
+                    .build();
+            refreshTokenRepository.save(refreshToken);
 
-        return ResponseEntity.ok(new AuthResponse(accessToken, refreshTokenString));
+            TokenResponse payload = new TokenResponse(
+                    "Bearer",
+                    accessToken,
+                    jwtService.getAccessTokenExpirySeconds(),
+                    refreshTokenString,
+                    roles
+            );
+
+            return ResponseEntity.ok(ApiResponse.success(200, "Login successful", payload));
+        } catch (BadCredentialsException ex) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(401, "Invalid username or password", "INVALID_CREDENTIALS"));
+        } catch (UsernameNotFoundException ex) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error(401, "User not found", "USER_NOT_FOUND"));
+        }
     }
 
     /**
      * Exchanges a valid refresh token for a new access token.
      *
-     * <p>Side effects:
-     * <ul>
-     *   <li>Reads refresh token record from DB.</li>
-     *   <li>Deletes the refresh token record if it is expired.</li>
-     * </ul>
+     * <p>Server-side validation: DB lookup + expiry check + revocation if expired.
      */
     @PostMapping("/refresh")
-    public ResponseEntity<?> refresh(@RequestBody RefreshTokenRequest req) {
-        if (req.getRefreshToken() == null) {
-            return ResponseEntity.badRequest().body("refreshToken is required");
-        }
-
+    @Transactional
+    public ResponseEntity<ApiResponse<TokenResponse>> refresh(@Valid @RequestBody RefreshTokenRequest req) {
         return refreshTokenRepository.findByToken(req.getRefreshToken())
-                .map(rt -> {
-                    if (rt.getExpiryDate().isBefore(Instant.now())) {
+                .map((RefreshToken rt) -> {
+                    if (rt.getExpiryDate() != null && rt.getExpiryDate().isBefore(Instant.now())) {
                         refreshTokenRepository.delete(rt);
-                        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("refresh token expired");
+                        ApiResponse<TokenResponse> body = ApiResponse.error(401, "Refresh token expired", "REFRESH_TOKEN_EXPIRED");
+                        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
                     }
+
                     User user = rt.getUser();
-                    var roles = user.getRoles().stream().map(Role::name).toList();
+                    if (user == null) {
+                        refreshTokenRepository.delete(rt);
+                        ApiResponse<TokenResponse> body = ApiResponse.error(401, "Invalid refresh token", "INVALID_REFRESH_TOKEN");
+                        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+                    }
+
+                    List<String> roles = user.getRoles().stream().map(Role::name).toList();
                     String newAccess = jwtService.generateAccessToken(user.getUsername(), roles);
-                    return ResponseEntity.ok(new AuthResponse(newAccess, rt.getToken()));
+
+                    TokenResponse payload = new TokenResponse(
+                            "Bearer",
+                            newAccess,
+                            jwtService.getAccessTokenExpirySeconds(),
+                            rt.getToken(),
+                            roles
+                    );
+
+                    return ResponseEntity.ok(ApiResponse.success(200, "Token refreshed", payload));
                 })
-                .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("invalid refresh token"));
+                .orElseGet(() -> {
+                    ApiResponse<TokenResponse> body = ApiResponse.error(401, "Invalid refresh token", "INVALID_REFRESH_TOKEN");
+                    return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+                });
     }
 
     /**
      * Logs a user out by revoking a refresh token.
-     *
-     * <p>Important:
-     * <ul>
-     *   <li>This does not invalidate existing access tokens (stateless JWT). Access tokens expire naturally.</li>
-     *   <li>Revocation prevents using the refresh token to obtain new access tokens.</li>
-     * </ul>
-     *
-     * <p>Side effects: deletes a refresh token record if found.
      */
     @PostMapping("/logout")
-    public ResponseEntity<String> logout(@RequestBody RefreshTokenRequest req) {
-        if (req.getRefreshToken() != null) {
-            refreshTokenRepository.findByToken(req.getRefreshToken())
-                    .ifPresent(refreshTokenRepository::delete);
-        }
-        return ResponseEntity.ok("logged out");
+    public ResponseEntity<ApiResponse<Void>> logout(@Valid @RequestBody RefreshTokenRequest req) {
+        refreshTokenRepository.findByToken(req.getRefreshToken())
+                .ifPresent(refreshTokenRepository::delete);
+
+        return ResponseEntity.ok(ApiResponse.success(200, "Logged out", null));
     }
 }

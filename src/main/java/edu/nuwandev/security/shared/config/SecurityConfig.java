@@ -33,7 +33,9 @@ import java.nio.charset.StandardCharsets;
 @RequiredArgsConstructor
 public class SecurityConfig {
 
-    /** Matcher used for API endpoints that should require authentication/authorization. */
+    /**
+     * Matcher used for API endpoints that should require authentication/authorization.
+     */
     private static final String API_ANY = "/api/**";
 
     /**

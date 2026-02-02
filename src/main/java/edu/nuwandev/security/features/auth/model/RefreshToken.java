@@ -32,14 +32,20 @@ public class RefreshToken {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** The refresh token string presented by clients (unique). */
+    /**
+     * The refresh token string presented by clients (unique).
+     */
     @Column(nullable = false, unique = true, length = 200)
     private String token;
 
-    /** User this refresh token belongs to. */
+    /**
+     * User this refresh token belongs to.
+     */
     @ManyToOne(fetch = FetchType.LAZY)
     private User user;
 
-    /** Absolute expiration timestamp for this refresh token record. */
+    /**
+     * Absolute expiration timestamp for this refresh token record.
+     */
     private Instant expiryDate;
 }

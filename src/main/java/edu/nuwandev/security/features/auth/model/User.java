@@ -27,11 +27,23 @@ public class User {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** Unique username used as the principal identifier for login and JWT {@code sub} claim. */
+    /**
+     * Unique username used as the principal identifier for login and JWT {@code sub} claim.
+     */
     @Column(unique = true, nullable = false)
     private String username;
 
-    /** Password hash (BCrypt). */
+    /**
+     * Unique email.
+     *
+     * <p>Used during registration to prevent account confusion and is helpful for real-world apps.
+     */
+    @Column(unique = true, nullable = false)
+    private String email;
+
+    /**
+     * Password hash (BCrypt).
+     */
     @Column(nullable = false)
     private String password;
 

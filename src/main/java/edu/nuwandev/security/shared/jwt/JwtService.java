@@ -33,13 +33,19 @@ import java.util.List;
 @Service
 public class JwtService {
 
-    /** Symmetric signing key (HMAC). Loaded from {@code security.jwt.secret-base64}. */
+    /**
+     * Symmetric signing key (HMAC). Loaded from {@code security.jwt.secret-base64}.
+     */
     private final Key key;
 
-    /** Access-token lifetime in minutes. */
+    /**
+     * Access-token lifetime in minutes.
+     */
     private final long accessTokenExpiryMinutes;
 
-    /** Refresh-token lifetime in days. */
+    /**
+     * Refresh-token lifetime in days.
+     */
     private final long refreshTokenExpiryDays;
 
     /**
@@ -140,5 +146,14 @@ public class JwtService {
                 .expiration(Date.from(exp))
                 .signWith(key)
                 .compact();
+    }
+
+    /**
+     * Returns access-token lifetime in seconds.
+     *
+     * <p>Useful for clients that want to display token expiry or schedule refresh.
+     */
+    public long getAccessTokenExpirySeconds() {
+        return accessTokenExpiryMinutes * 60L;
     }
 }

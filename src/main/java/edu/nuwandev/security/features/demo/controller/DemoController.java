@@ -24,7 +24,9 @@ import java.util.Map;
 @RequestMapping("/api")
 public class DemoController {
 
-    /** Public endpoint (no authentication required). */
+    /**
+     * Public endpoint (no authentication required).
+     */
     @GetMapping("/public")
     public ResponseEntity<Map<String, String>> pub() {
         return ResponseEntity.ok(Map.of("message", "public"));
@@ -44,7 +46,9 @@ public class DemoController {
         ));
     }
 
-    /** Public endpoint by explicit request-matcher rule in {@code SecurityConfig}. */
+    /**
+     * Public endpoint by explicit request-matcher rule in {@code SecurityConfig}.
+     */
     @PostMapping("/orders")
     public ResponseEntity<Map<String, String>> createOrder() {
         return ResponseEntity.ok(Map.of("message", "order created (open to public)"));

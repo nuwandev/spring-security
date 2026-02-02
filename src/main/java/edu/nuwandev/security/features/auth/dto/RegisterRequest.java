@@ -1,17 +1,38 @@
 package edu.nuwandev.security.features.auth.dto;
 
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+/**
+ * Request body for {@code POST /auth/register}.
+ */
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 public class RegisterRequest {
+
+    @NotBlank(message = "username is required")
+    @Size(min = 3, max = 50, message = "username must be between 3 and 50 characters")
     private String username;
+
+    @NotBlank(message = "email is required")
+    @Email(message = "email must be a valid email address")
+    @Size(max = 254, message = "email is too long")
+    private String email;
+
+    @NotBlank(message = "password is required")
+    @Size(min = 8, max = 72, message = "password must be between 8 and 72 characters")
     private String password;
+
     /**
-     * Accepts "ADMIN" or "CUSTOMER" (case-insensitive).
+     * Optional role hint.
+     *
+     * <p>For learning: clients may send "ADMIN" or "CUSTOMER" (case-insensitive).
+     * In this codebase, ADMIN is only granted if {@code security.auth.allow-admin-registration=true}.
      */
     private String role;
 }
