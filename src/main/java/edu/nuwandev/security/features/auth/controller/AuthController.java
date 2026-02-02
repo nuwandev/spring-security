@@ -98,12 +98,15 @@ public class AuthController {
         }
 
         Role assignedRole = Role.ROLE_CUSTOMER;
-        if (req.getRole() != null && "ADMIN".equalsIgnoreCase(req.getRole().trim())) {
+        if (req.getRole() == Role.ROLE_ADMIN) {
             if (!allowAdminRegistration) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                        .body(ApiResponse.error(403, "Not allowed to register as ADMIN", "ROLE_NOT_ALLOWED"));
+                        .body(ApiResponse.error(403, "Not allowed to register as ADMIN. Set security.auth.allow-admin-registration=true in application.yml", "ROLE_NOT_ALLOWED"));
             }
             assignedRole = Role.ROLE_ADMIN;
+        } else if (req.getRole() != null && req.getRole() != Role.ROLE_CUSTOMER) {
+            // If an invalid/unsupported role is provided, default to CUSTOMER
+            assignedRole = Role.ROLE_CUSTOMER;
         }
 
         User user = User.builder()

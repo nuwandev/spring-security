@@ -1,5 +1,6 @@
 package edu.nuwandev.security.features.auth.dto;
 
+import edu.nuwandev.security.features.auth.model.Role;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -31,8 +32,9 @@ public class RegisterRequest {
     /**
      * Optional role hint.
      *
-     * <p>For learning: clients may send "ADMIN" or "CUSTOMER" (case-insensitive).
-     * In this codebase, ADMIN is only granted if {@code security.auth.allow-admin-registration=true}.
+     * <p>For learning: clients may send "ROLE_ADMIN" or "ROLE_CUSTOMER".
+     * In this codebase, ROLE_ADMIN is only granted if {@code security.auth.allow-admin-registration=true}.
+     * If not provided or invalid, defaults to ROLE_CUSTOMER.
      */
-    private String role;
+    private Role role;
 }

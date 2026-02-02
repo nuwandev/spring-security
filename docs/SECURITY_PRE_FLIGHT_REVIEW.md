@@ -95,8 +95,10 @@ This review is intentionally strict and only describes what exists in the repo r
 
 - Creates new DB user with BCrypt password.
 - Role selection:
-    - if request role is case-insensitive `ADMIN` → assigns `ROLE_ADMIN`
-    - otherwise → assigns `ROLE_CUSTOMER`
+    - Accepts `role` field as `Role` enum type (`ROLE_ADMIN` or `ROLE_CUSTOMER`)
+    - If request role is `ROLE_ADMIN` → assigns `ROLE_ADMIN` (only if `security.auth.allow-admin-registration=true`)
+    - Otherwise → assigns `ROLE_CUSTOMER` (default)
+    - Config property `security.auth.allow-admin-registration` controls admin registration (default: false for security)
 
 ### Authorization strategy
 
