@@ -3,6 +3,7 @@ package edu.nuwandev.security.shared.jwt;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -42,21 +43,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final UserDetailsService userDetailsService;
 
     /**
-     * Attempts to authenticate the request using a bearer token.
+     * Attempts to authenticate the request using a JWT token from cookies or bearer header.
      *
      * <p>Side effect: may set {@link SecurityContextHolder#getContext()} authentication.
      */
     @Override
     protected void doFilterInternal(
-            HttpServletRequest req,
+            @NonNull HttpServletRequest req,
             @NonNull HttpServletResponse res,
             @NonNull FilterChain chain
     ) throws ServletException, IOException {
-        final String authHeader = req.getHeader("Authorization");
-        String token = null;
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            token = authHeader.substring(7);
-        }
+        String token = extractTokenFromRequest(req);
 
         // Only attempt authentication if a token exists and the request has not already been authenticated.
         if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
@@ -76,6 +73,30 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
         }
         chain.doFilter(req, res);
+    }
+
+    /**
+     * Extracts JWT token from request.
+     * Priority: 1) Cookie named "accessToken", 2) Authorization Bearer header
+     */
+    private String extractTokenFromRequest(HttpServletRequest req) {
+        // First try to get token from cookie
+        Cookie[] cookies = req.getCookies();
+        if (cookies != null) {
+            for (Cookie cookie : cookies) {
+                if ("accessToken".equals(cookie.getName())) {
+                    return cookie.getValue();
+                }
+            }
+        }
+
+        // Fallback to Authorization header
+        final String authHeader = req.getHeader("Authorization");
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            return authHeader.substring(7);
+        }
+
+        return null;
     }
 
     /**
