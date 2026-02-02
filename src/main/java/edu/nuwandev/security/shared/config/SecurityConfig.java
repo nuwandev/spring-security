@@ -1,6 +1,6 @@
-package edu.nuwandev.security.config;
+package edu.nuwandev.security.shared.config;
 
-import edu.nuwandev.security.jwt.JwtAuthenticationFilter;
+import edu.nuwandev.security.shared.jwt.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,6 +18,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     private static final String API_ANY = "/api/**";
+    private static final String ADMIN = "ADMIN";
     private final JwtAuthenticationFilter jwtAuthFilter;
 
     @Bean
@@ -31,9 +32,9 @@ public class SecurityConfig {
                         // allow anyone to create an order for example
                         .requestMatchers(HttpMethod.POST, "/api/orders").permitAll()
                         // restrict POST/PUT/DELETE to ADMIN for API endpoints
-                        .requestMatchers(HttpMethod.POST, API_ANY).hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.PUT, API_ANY).hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, API_ANY).hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, API_ANY).hasRole(ADMIN)
+                        .requestMatchers(HttpMethod.PUT, API_ANY).hasRole(ADMIN)
+                        .requestMatchers(HttpMethod.DELETE, API_ANY).hasRole(ADMIN)
                         // others require auth
                         .anyRequest().authenticated()
                 )

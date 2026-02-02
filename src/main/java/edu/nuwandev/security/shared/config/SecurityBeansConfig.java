@@ -1,4 +1,4 @@
-package edu.nuwandev.security.config;
+package edu.nuwandev.security.shared.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

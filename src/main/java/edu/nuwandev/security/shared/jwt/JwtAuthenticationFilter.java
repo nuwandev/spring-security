@@ -1,4 +1,4 @@
-package edu.nuwandev.security.jwt;
+package edu.nuwandev.security.shared.jwt;
 
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
