@@ -1,4 +1,4 @@
-package edu.nuwandev.security.config;
+package edu.nuwandev.security.jwt;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
