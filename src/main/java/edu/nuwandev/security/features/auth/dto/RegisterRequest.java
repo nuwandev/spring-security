@@ -10,6 +10,8 @@ import lombok.NoArgsConstructor;
 public class RegisterRequest {
     private String username;
     private String password;
-    /** Accepts "ADMIN" or "CUSTOMER" (case-insensitive). */
+    /**
+     * Accepts "ADMIN" or "CUSTOMER" (case-insensitive).
+     */
     private String role;
 }

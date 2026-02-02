@@ -32,6 +32,12 @@ public class JwtService {
         this.refreshTokenExpiryDays = refreshTokenExpiryDays;
     }
 
+    // Provide a method to print/generate base64 secret (for dev)
+    public static String generateBase64SecretForDev() {
+        byte[] keyBytes = Keys.secretKeyFor(io.jsonwebtoken.SignatureAlgorithm.HS256).getEncoded();
+        return Encoders.BASE64.encode(keyBytes);
+    }
+
     public String generateAccessToken(String username, List<String> roles) {
         Instant now = Instant.now();
         Instant exp = now.plusSeconds(accessTokenExpiryMinutes * 60);
@@ -77,11 +83,5 @@ public class JwtService {
                 .expiration(Date.from(exp))
                 .signWith(key)
                 .compact();
-    }
-
-    // Provide a method to print/generate base64 secret (for dev)
-    public static String generateBase64SecretForDev() {
-        byte[] keyBytes = Keys.secretKeyFor(io.jsonwebtoken.SignatureAlgorithm.HS256).getEncoded();
-        return Encoders.BASE64.encode(keyBytes);
     }
 }
