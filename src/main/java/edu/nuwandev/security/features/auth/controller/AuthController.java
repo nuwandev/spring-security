@@ -25,6 +25,23 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.Instant;
 import java.util.Set;
 
+/**
+ * Authentication API endpoints.
+ *
+ * <p>Responsibilities:
+ * <ul>
+ *   <li>Register new users (persist credentials and roles).</li>
+ *   <li>Authenticate username/password via Spring Security and issue JWT tokens.</li>
+ *   <li>Refresh access tokens using server-stored refresh tokens.</li>
+ *   <li>Logout by revoking a refresh token record.</li>
+ * </ul>
+ *
+ * <p>Where it fits in the request lifecycle:
+ * <ul>
+ *   <li>These endpoints are public (per {@code SecurityConfig}: {@code /auth/**} is {@code permitAll}).</li>
+ *   <li>JWT validation for other endpoints is performed by {@code JwtAuthenticationFilter}.</li>
+ * </ul>
+ */
 @RestController
 @RequestMapping("/auth")
 @RequiredArgsConstructor
@@ -36,6 +53,15 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
+    /**
+     * Registers a user.
+     *
+     * <p>Side effects:
+     * <ul>
+     *   <li>Writes a new {@link User} record to the database.</li>
+     *   <li>Hashes the password using {@link PasswordEncoder} before persisting.</li>
+     * </ul>
+     */
     @PostMapping("/register")
     public ResponseEntity<String> register(@RequestBody RegisterRequest req) {
         if (req.getUsername() == null || req.getPassword() == null) {
@@ -46,6 +72,7 @@ public class AuthController {
             return ResponseEntity.badRequest().body("username taken");
         }
 
+        // Note: for learning/demo purposes, role selection is controlled by request payload.
         Role role = "ADMIN".equalsIgnoreCase(req.getRole()) ? Role.ROLE_ADMIN : Role.ROLE_CUSTOMER;
 
         User u = User.builder()
@@ -58,6 +85,17 @@ public class AuthController {
         return ResponseEntity.ok("registered");
     }
 
+    /**
+     * Logs a user in (username/password) and returns access + refresh tokens.
+     *
+     * <p>Called when a client wants to obtain the initial bearer token.
+     *
+     * <p>Side effects:
+     * <ul>
+     *   <li>Delegates authentication to Spring Security via {@link AuthenticationManager}.</li>
+     *   <li>Creates and persists a {@link RefreshToken} record for later refresh/revocation.</li>
+     * </ul>
+     */
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@RequestBody LoginRequest req) {
         Authentication auth = authManager.authenticate(
@@ -87,6 +125,15 @@ public class AuthController {
         return ResponseEntity.ok(new AuthResponse(accessToken, refreshTokenString));
     }
 
+    /**
+     * Exchanges a valid refresh token for a new access token.
+     *
+     * <p>Side effects:
+     * <ul>
+     *   <li>Reads refresh token record from DB.</li>
+     *   <li>Deletes the refresh token record if it is expired.</li>
+     * </ul>
+     */
     @PostMapping("/refresh")
     public ResponseEntity<?> refresh(@RequestBody RefreshTokenRequest req) {
         if (req.getRefreshToken() == null) {
@@ -107,6 +154,17 @@ public class AuthController {
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("invalid refresh token"));
     }
 
+    /**
+     * Logs a user out by revoking a refresh token.
+     *
+     * <p>Important:
+     * <ul>
+     *   <li>This does not invalidate existing access tokens (stateless JWT). Access tokens expire naturally.</li>
+     *   <li>Revocation prevents using the refresh token to obtain new access tokens.</li>
+     * </ul>
+     *
+     * <p>Side effects: deletes a refresh token record if found.
+     */
     @PostMapping("/logout")
     public ResponseEntity<String> logout(@RequestBody RefreshTokenRequest req) {
         if (req.getRefreshToken() != null) {

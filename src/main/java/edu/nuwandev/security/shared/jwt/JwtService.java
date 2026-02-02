@@ -14,13 +14,40 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 
+/**
+ * JWT utility service.
+ *
+ * <p>Responsibilities:
+ * <ul>
+ *   <li>Builds signed JWT access tokens (short-lived) with username + roles.</li>
+ *   <li>Builds signed JWT refresh token strings (longer-lived, stored server-side).</li>
+ *   <li>Parses and validates signed JWTs.</li>
+ * </ul>
+ *
+ * <p>This service is used by:
+ * <ul>
+ *   <li>{@link JwtAuthenticationFilter} to parse access tokens and authenticate requests.</li>
+ *   <li>Auth endpoints to issue access/refresh token strings.</li>
+ * </ul>
+ */
 @Service
 public class JwtService {
 
+    /** Symmetric signing key (HMAC). Loaded from {@code security.jwt.secret-base64}. */
     private final Key key;
+
+    /** Access-token lifetime in minutes. */
     private final long accessTokenExpiryMinutes;
+
+    /** Refresh-token lifetime in days. */
     private final long refreshTokenExpiryDays;
 
+    /**
+     * Creates a new service instance.
+     *
+     * <p>The secret must be Base64-encoded bytes suitable for HS256.
+     * If the environment variable/property is missing or invalid, application startup will fail.
+     */
     public JwtService(
             @Value("${security.jwt.secret-base64}") String base64Secret,
             @Value("${security.jwt.access-token-expiry-minutes}") long accessTokenExpiryMinutes,
@@ -32,12 +59,22 @@ public class JwtService {
         this.refreshTokenExpiryDays = refreshTokenExpiryDays;
     }
 
-    // Provide a method to print/generate base64 secret (for dev)
+    /**
+     * Dev helper: generates a Base64-encoded HS256 secret.
+     *
+     * <p>Not used automatically by the application. Intended for local development.
+     */
     public static String generateBase64SecretForDev() {
         byte[] keyBytes = Keys.secretKeyFor(io.jsonwebtoken.SignatureAlgorithm.HS256).getEncoded();
         return Encoders.BASE64.encode(keyBytes);
     }
 
+    /**
+     * Generates a signed access token.
+     *
+     * <p>Used during login/refresh flows. The resulting token is intended to be sent in the
+     * {@code Authorization: Bearer <token>} header.
+     */
     public String generateAccessToken(String username, List<String> roles) {
         Instant now = Instant.now();
         Instant exp = now.plusSeconds(accessTokenExpiryMinutes * 60);
@@ -49,6 +86,12 @@ public class JwtService {
                 .compact();
     }
 
+    /**
+     * Parses JWT claims and verifies the signature.
+     *
+     * <p>This method is called from the authentication filter for every request with a bearer token.
+     * It will throw if the token is malformed, unsigned, incorrectly signed, or otherwise invalid.
+     */
     public Claims parseClaims(String token) {
         return Jwts.parser()
                 .verifyWith((SecretKey) key)
@@ -57,6 +100,12 @@ public class JwtService {
                 .getPayload();
     }
 
+    /**
+     * Validates signature, subject matches the expected username, and token is not expired.
+     *
+     * <p>In this project, the filter calls this after loading {@code UserDetails} to confirm the token
+     * belongs to the resolved principal.
+     */
     public boolean isTokenValid(String token, String username) {
         try {
             Claims claims = parseClaims(token);
@@ -67,14 +116,22 @@ public class JwtService {
         }
     }
 
+    /**
+     * Returns refresh-token lifetime in seconds.
+     *
+     * <p>Used when persisting refresh-token expiry in the database.
+     */
     public long getRefreshTokenExpirySeconds() {
         return refreshTokenExpiryDays * 24L * 3600L;
     }
 
-    // helper to create refresh token string (it can be a random secure UUID or JWT too)
+    /**
+     * Creates a signed refresh token string.
+     *
+     * <p>Important: this project stores refresh tokens server-side in a database and looks them up by exact string.
+     * The refresh token being a JWT is therefore mostly an implementation detail; the DB record is the authority.
+     */
     public String createRefreshTokenString() {
-        // Using a signed JWT or secure random string are both okay. We'll
-        // use a signed JWT to keep verification consistent.
         Instant now = Instant.now();
         Instant exp = now.plusSeconds(getRefreshTokenExpirySeconds());
         return Jwts.builder()
